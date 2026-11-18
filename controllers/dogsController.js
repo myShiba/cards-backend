@@ -64,8 +64,8 @@ const loadOwnedDog = async (req, res) => {
 
 // --- Handlers -------------------------------------------------------------
 
-// GET /api/users/:userId/cards?search=
-exports.listCards = async (req, res, next) => {
+// GET /api/users/:userId/dogs?search=
+exports.listDogs = async (req, res, next) => {
   try {
     const search = (req.query.search ?? '').toString().trim();
     const dogs = await Dog.find(buildDogQuery({ search, userId: req.params.userId })).lean();
@@ -75,8 +75,8 @@ exports.listCards = async (req, res, next) => {
   }
 };
 
-// POST /api/users/:userId/cards
-exports.createCard = async (req, res, next) => {
+// POST /api/users/:userId/dogs
+exports.createDog = async (req, res, next) => {
   try {
     const { userId } = req.params;
     const fields = pickDogFields(req.body);
@@ -95,14 +95,14 @@ exports.createCard = async (req, res, next) => {
 
     const dog = await Dog.create({ ...fields, userId });
 
-    res.status(201).location(`/api/cards/${dog._id}`).json(dog);
+    res.status(201).location(`/api/dogs/${dog._id}`).json(dog);
   } catch (err) {
     next(err);
   }
 };
 
-// GET /api/cards/:id
-exports.getCard = async (req, res, next) => {
+// GET /api/dogs/:id
+exports.getDog = async (req, res, next) => {
   try {
     const dog = await loadOwnedDog(req, res);
     if (!dog) return;
@@ -113,8 +113,8 @@ exports.getCard = async (req, res, next) => {
   }
 };
 
-// PATCH /api/cards/:id
-exports.updateCard = async (req, res, next) => {
+// PATCH /api/dogs/:id
+exports.updateDog = async (req, res, next) => {
   try {
     const fields = pickDogFields(req.body);
 
@@ -135,8 +135,8 @@ exports.updateCard = async (req, res, next) => {
   }
 };
 
-// DELETE /api/cards/:id
-exports.deleteCard = async (req, res, next) => {
+// DELETE /api/dogs/:id
+exports.deleteDog = async (req, res, next) => {
   try {
     const dog = await loadOwnedDog(req, res);
     if (!dog) return;

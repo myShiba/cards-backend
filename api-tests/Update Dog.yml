@@ -1,11 +1,11 @@
 info:
-  name: Update Card
+  name: Update Dog
   type: http
   seq: 8
 
 http:
   method: PATCH
-  url: "{{baseURL}}/api/cards/{{cardId}}"
+  url: "{{baseURL}}/api/dogs/{{dogId}}"
   body:
     type: json
     data: |-

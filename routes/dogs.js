@@ -1,5 +1,5 @@
 const express = require('express');
-const cards = require('../controllers/cardsController');
+const dogs = require('../controllers/dogsController');
 const validateObjectId = require('../middleware/validateObjectId');
 const { requireAuth } = require('../middleware/auth');
 
@@ -11,16 +11,16 @@ router.param('id', validateObjectId);
 // Every dog route needs a logged-in user
 router.use(requireAuth);
 
-// Listing and creating cards happen under their owner, at /api/users/:userId/cards.
-// Once a card exists it has its own identity, so single-card operations use
+// Listing and creating dogs happen under their owner, at /api/users/:userId/dogs.
+// Once a dog exists it has its own identity, so single-dog operations use
 // the shorter URL below (a pattern called "shallow nesting").
-// GET    /api/cards/:id - Fetch one dog
-// PATCH  /api/cards/:id - Partially update a dog
-// DELETE /api/cards/:id - Delete a dog
+// GET    /api/dogs/:id - Fetch one dog
+// PATCH  /api/dogs/:id - Partially update a dog
+// DELETE /api/dogs/:id - Delete a dog
 router
   .route('/:id')
-  .get(cards.getCard)
-  .patch(cards.updateCard)
-  .delete(cards.deleteCard);
+  .get(dogs.getDog)
+  .patch(dogs.updateDog)
+  .delete(dogs.deleteDog);
 
 module.exports = router;

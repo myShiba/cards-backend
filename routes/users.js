@@ -1,6 +1,6 @@
 const express = require('express');
 const users = require('../controllers/usersController');
-const cards = require('../controllers/cardsController');
+const dogs = require('../controllers/dogsController');
 const validateObjectId = require('../middleware/validateObjectId');
 const { requireAuth, requireSelf, requireShelter } = require('../middleware/auth');
 
@@ -17,12 +17,12 @@ router.post('/', users.createUser);
 router.get('/:userId', requireAuth, requireSelf, users.getUser);
 
 // Dogs belong to a user (1:many), so the collection is nested under its owner
-// GET  /api/users/:userId/cards?search=  - List (and optionally search) a user's dogs
-// POST /api/users/:userId/cards          - Create a dog owned by this user
+// GET  /api/users/:userId/dogs?search=  - List (and optionally search) a user's dogs
+// POST /api/users/:userId/dogs          - Create a dog owned by this user
 router
-  .route('/:userId/cards')
+  .route('/:userId/dogs')
   .all(requireAuth, requireSelf)
-  .get(cards.listCards)
-  .post(requireShelter, cards.createCard);
+  .get(dogs.listDogs)
+  .post(requireShelter, dogs.createDog);
 
 module.exports = router;

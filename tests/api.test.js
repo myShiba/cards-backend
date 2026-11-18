@@ -161,14 +161,14 @@ describe('Login', () => {
 describe('Protected routes', () => {
   test('return 401 without a token', async () => {
     const { user } = await register();
-    const res = await request(app).get(`/api/users/${user._id}/cards`);
+    const res = await request(app).get(`/api/users/${user._id}/dogs`);
     expect(res.status).toBe(401);
   });
 
   test('return 401 with an invalid token', async () => {
     const { user } = await register();
     const res = await request(app)
-      .get(`/api/users/${user._id}/cards`)
+      .get(`/api/users/${user._id}/dogs`)
       .set(auth('not-a-real-token'));
     expect(res.status).toBe(401);
   });
@@ -196,11 +196,11 @@ describe('Dogs', () => {
     expect(Dog.collection.name).toBe('dogs');
   });
 
-  test('POST /api/users/:userId/cards creates a dog with dog attributes', async () => {
+  test('POST /api/users/:userId/dogs creates a dog with dog attributes', async () => {
     const { token, user } = await register('shelter', 'secret123', 'shelter');
 
     const res = await request(app)
-      .post(`/api/users/${user._id}/cards`)
+      .post(`/api/users/${user._id}/dogs`)
       .set(auth(token))
       .send(sampleDog);
 
@@ -214,12 +214,12 @@ describe('Dogs', () => {
     expect(new Date(res.body.intakeDate).toISOString()).toContain('2025-01-15');
     expect(res.body.price).toBe(250);
     expect(res.body.userId).toBe(user._id);
-    expect(res.headers.location).toBe(`/api/cards/${res.body._id}`);
+    expect(res.headers.location).toBe(`/api/dogs/${res.body._id}`);
   });
 
   test('requires a name and validates dog field types', async () => {
     const { token, user } = await register('shelter', 'secret123', 'shelter');
-    const url = `/api/users/${user._id}/cards`;
+    const url = `/api/users/${user._id}/dogs`;
 
     const missingName = await request(app).post(url).set(auth(token)).send({ breed: 'Beagle' });
     const invalidAge = await request(app).post(url).set(auth(token)).send({ name: 'Pup', age: 'young' });
@@ -232,7 +232,7 @@ describe('Dogs', () => {
 
   test('rejects a duplicate dog name for the same user', async () => {
     const { token, user } = await register('shelter', 'secret123', 'shelter');
-    const url = `/api/users/${user._id}/cards`;
+    const url = `/api/users/${user._id}/dogs`;
 
     await request(app).post(url).set(auth(token)).send(sampleDog);
     const res = await request(app).post(url).set(auth(token)).send({ name: 'rex' });
@@ -245,7 +245,7 @@ describe('Dogs', () => {
     const bob = await register('bob');
 
     const res = await request(app)
-      .post(`/api/users/${bob.user._id}/cards`)
+      .post(`/api/users/${bob.user._id}/dogs`)
       .set(auth(alice.token))
       .send(sampleDog);
 
@@ -255,7 +255,7 @@ describe('Dogs', () => {
   test('regular users cannot add dogs to their own account', async () => {
     const { token, user } = await register();
     const res = await request(app)
-      .post(`/api/users/${user._id}/cards`)
+      .post(`/api/users/${user._id}/dogs`)
       .set(auth(token))
       .send(sampleDog);
 
@@ -269,21 +269,21 @@ describe('Dogs', () => {
     await User.updateOne({ _id: user._id }, { role: 'shelter' });
 
     const res = await request(app)
-      .post(`/api/users/${user._id}/cards`)
+      .post(`/api/users/${user._id}/dogs`)
       .set(auth(token))
       .send(sampleDog);
 
     expect(res.status).toBe(201);
   });
 
-  test('GET /api/users/:userId/cards lists only your dogs', async () => {
+  test('GET /api/users/:userId/dogs lists only your dogs', async () => {
     const alice = await register('alice');
     const bob = await register('bob');
     await Dog.create({ ...sampleDog, userId: alice.user._id });
     await Dog.create({ ...sampleDog, name: 'Bob Dog', userId: bob.user._id });
 
     const res = await request(app)
-      .get(`/api/users/${alice.user._id}/cards`)
+      .get(`/api/users/${alice.user._id}/dogs`)
       .set(auth(alice.token));
 
     expect(res.status).toBe(200);
@@ -297,7 +297,7 @@ describe('Dogs', () => {
     await Dog.create({ ...sampleDog, name: 'Bella', breed: 'Beagle', userId: user._id });
 
     const res = await request(app)
-      .get(`/api/users/${user._id}/cards?search=Beagle`)
+      .get(`/api/users/${user._id}/dogs?search=Beagle`)
       .set(auth(token));
 
     expect(res.status).toBe(200);
@@ -305,22 +305,22 @@ describe('Dogs', () => {
     expect(res.body[0].name).toBe('Bella');
   });
 
-  test('GET /api/cards/:id fetches one of your dogs', async () => {
+  test('GET /api/dogs/:id fetches one of your dogs', async () => {
     const { token, user } = await register();
-    const card = await Dog.create({ ...sampleDog, userId: user._id });
+    const dog = await Dog.create({ ...sampleDog, userId: user._id });
 
-    const res = await request(app).get(`/api/cards/${card._id}`).set(auth(token));
+    const res = await request(app).get(`/api/dogs/${dog._id}`).set(auth(token));
 
     expect(res.status).toBe(200);
     expect(res.body.name).toBe('Rex');
   });
 
-  test('PATCH /api/cards/:id updates only the fields sent', async () => {
+  test('PATCH /api/dogs/:id updates only the fields sent', async () => {
     const { token, user } = await register();
-    const card = await Dog.create({ ...sampleDog, userId: user._id });
+    const dog = await Dog.create({ ...sampleDog, userId: user._id });
 
     const res = await request(app)
-      .patch(`/api/cards/${card._id}`)
+      .patch(`/api/dogs/${dog._id}`)
       .set(auth(token))
       .send({ price: 2 });
 
@@ -332,53 +332,53 @@ describe('Dogs', () => {
   test('PATCH ignores attempts to move a dog to another user', async () => {
     const alice = await register('alice');
     const bob = await register('bob');
-    const card = await Dog.create({ ...sampleDog, userId: alice.user._id });
+    const dog = await Dog.create({ ...sampleDog, userId: alice.user._id });
 
     await request(app)
-      .patch(`/api/cards/${card._id}`)
+      .patch(`/api/dogs/${dog._id}`)
       .set(auth(alice.token))
       .send({ price: 5, userId: bob.user._id });
 
-    const stored = await Dog.findById(card._id);
+    const stored = await Dog.findById(dog._id);
     expect(stored.userId).toBe(alice.user._id);
   });
 
-  test('DELETE /api/cards/:id deletes a dog', async () => {
+  test('DELETE /api/dogs/:id deletes a dog', async () => {
     const { token, user } = await register();
-    const card = await Dog.create({ ...sampleDog, userId: user._id });
+    const dog = await Dog.create({ ...sampleDog, userId: user._id });
 
-    const res = await request(app).delete(`/api/cards/${card._id}`).set(auth(token));
+    const res = await request(app).delete(`/api/dogs/${dog._id}`).set(auth(token));
 
     expect(res.status).toBe(204);
-    expect(await Dog.findById(card._id)).toBeNull();
+    expect(await Dog.findById(dog._id)).toBeNull();
   });
 
   test("returns 403 when changing or deleting someone else's dog", async () => {
     const alice = await register('alice');
     const bob = await register('bob');
-    const card = await Dog.create({ ...sampleDog, userId: alice.user._id });
+    const dog = await Dog.create({ ...sampleDog, userId: alice.user._id });
 
     const patch = await request(app)
-      .patch(`/api/cards/${card._id}`)
+      .patch(`/api/dogs/${dog._id}`)
       .set(auth(bob.token))
       .send({ price: 1 });
-    const del = await request(app).delete(`/api/cards/${card._id}`).set(auth(bob.token));
+    const del = await request(app).delete(`/api/dogs/${dog._id}`).set(auth(bob.token));
 
     expect(patch.status).toBe(403);
     expect(del.status).toBe(403);
-    expect(await Dog.findById(card._id)).not.toBeNull();
+    expect(await Dog.findById(dog._id)).not.toBeNull();
   });
 
-  test('returns 404 for a card that does not exist', async () => {
+  test('returns 404 for a dog that does not exist', async () => {
     const { token } = await register();
     const missingId = new mongoose.Types.ObjectId();
-    const res = await request(app).get(`/api/cards/${missingId}`).set(auth(token));
+    const res = await request(app).get(`/api/dogs/${missingId}`).set(auth(token));
     expect(res.status).toBe(404);
   });
 
   test('returns 400 for a malformed id', async () => {
     const { token } = await register();
-    const res = await request(app).get('/api/cards/not-an-id').set(auth(token));
+    const res = await request(app).get('/api/dogs/not-an-id').set(auth(token));
     expect(res.status).toBe(400);
   });
 });

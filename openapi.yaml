@@ -120,7 +120,7 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
-  /api/users/{userId}/cards:
+  /api/users/{userId}/dogs:
     parameters:
       - $ref: '#/components/parameters/UserId'
     get:
@@ -171,7 +171,7 @@ paths:
               description: URL of the new dog
               schema:
                 type: string
-                example: /api/cards/6accf63063fba309139648cb
+                example: /api/dogs/6accf63063fba309139648cb
           content:
             application/json:
               schema:
@@ -185,7 +185,7 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
-  /api/cards/{id}:
+  /api/dogs/{id}:
     parameters:
       - name: id
         in: path

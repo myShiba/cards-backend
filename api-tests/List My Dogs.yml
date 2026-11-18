@@ -1,11 +1,11 @@
 info:
-  name: List My Cards
+  name: List My Dogs
   type: http
   seq: 5
 
 http:
   method: GET
-  url: "{{baseURL}}/api/users/{{userId}}/cards?search=speedy"
+  url: "{{baseURL}}/api/users/{{userId}}/dogs?search=speedy"
   params:
     - name: search
       value: speedy
@@ -24,9 +24,9 @@ runtime:
           expect(res.getStatus()).to.equal(200);
         });
 
-        test("returns an array of your cards", function () {
+        test("returns an array of your dogs", function () {
           expect(body).to.be.an("array");
-          body.forEach((card) => expect(card.userId).to.equal(bru.getVar("userId")));
+          body.forEach((dog) => expect(dog.userId).to.equal(bru.getVar("userId")));
         });
 
 settings:
@@ -36,4 +36,4 @@ settings:
   maxRedirects: 5
 
 docs: |-
-  Lists the logged-in user's cards. Remove the search parameter to list them all.
+  Lists the logged-in user's dogs. Remove the search parameter to list them all.

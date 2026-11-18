@@ -1,4 +1,4 @@
-db = db.getSiblingDB('CardsDB');
+db = db.getSiblingDB('DogsDB');
 
 if (!db.getCollectionNames().includes('users')) {
   db.createCollection('users');
@@ -20,7 +20,7 @@ if (!user) {
     login: "johnaedo",
     password: "$2b$10$dcjsaXblFddld53QThfQAu9WLK7.I4iek3NSg8ruIzpS28Cqd0AIK",
     email: "",
-    role: "user"
+    role: "shelter"
   });
   user = { _id: result.insertedId };
 }

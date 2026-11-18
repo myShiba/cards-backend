@@ -26,7 +26,7 @@ router.get('/', (req, res) => {
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>CardsDB API Documentation</title>
+  <title>DogsDB API Documentation</title>
   <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5/swagger-ui.css" />
   <style>
     body { margin: 0; padding: 0; }

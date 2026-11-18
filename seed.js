@@ -2,7 +2,7 @@ const mongoose = require('mongoose');
 require('dotenv').config();
 const { User, Dog } = require('./models');
 
-const url = process.env.MONGODB_URI || 'mongodb://localhost:27017/CardsDB';
+const url = process.env.SEED_MONGODB_URI || process.env.MONGODB_URI || 'mongodb://localhost:27018/DogsDB';
 
 const dogs = [
   { name: 'Bella', breed: 'Labrador Retriever', age: 3, gender: 'female', size: 'large', location: 'Orlando, FL', price: 250, description: 'Friendly and energetic.' },
@@ -17,42 +17,34 @@ async function seedDB() {
     await mongoose.connect(url);
     console.log('Connected to MongoDB server via Mongoose');
 
-    let user = await User.findOne({ login: 'johnaedo' });
+    console.warn('Resetting database seed data: deleting all users and dogs.');
+    await Dog.deleteMany({});
+    await User.deleteMany({});
 
-    if (!user) {
-      user = await User.create({
-        firstName: 'John',
-        lastName: 'Aedo',
-        login: 'johnaedo',
-        password: 'ucf123!' // hashed by the User model before saving
-      });
-      console.log('Seeded initial user: johnaedo');
-    } else {
-      console.log('User "johnaedo" already exists');
-    }
+    const user = await User.create({
+      firstName: 'John',
+      lastName: 'Aedo',
+      login: 'johnaedo',
+      password: 'ucf123!', // hashed by the User model before saving
+      role: 'shelter'
+    });
+    console.log('Created shelter account: johnaedo');
 
     const userIdStr = user._id.toString();
-    let seededCount = 0;
+    await Dog.insertMany(dogs.map((dog) => ({ ...dog, userId: userIdStr })));
 
-    for (const dog of dogs) {
-      const existing = await Dog.findOne({
-        userId: userIdStr,
-        name: dog.name
-      });
-
-      if (!existing) {
-        await Dog.create({
-          ...dog,
-          userId: userIdStr
-        });
-        seededCount++;
-      }
-    }
-
-    console.log(`Seeded ${seededCount} dogs for user johnaedo.`);
+    console.log(`Seeded ${dogs.length} dogs for user johnaedo.`);
     console.log('Database seeding complete.');
   } catch (err) {
     console.error('Error seeding database:', err);
+    if (/getaddrinfo EAI_AGAIN mongodb\b/.test(err.message)) {
+      console.error(
+        'The hostname "mongodb" is only available inside Docker Compose. ' +
+        'Start the existing MongoDB container if needed, then run ' +
+        '"MONGODB_URI=mongodb://localhost:27018/DogsDB npm run seed" from the backend directory.'
+      );
+    }
+    process.exitCode = 1;
   } finally {
     await mongoose.disconnect();
   }

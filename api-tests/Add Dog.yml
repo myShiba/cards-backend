@@ -1,11 +1,11 @@
 info:
-  name: Add Card
+  name: Add Dog
   type: http
   seq: 6
 
 http:
   method: POST
-  url: "{{baseURL}}/api/users/{{userId}}/cards"
+  url: "{{baseURL}}/api/users/{{userId}}/dogs"
   body:
     type: json
     data: |-
@@ -34,7 +34,7 @@ runtime:
       code: |-
         // Save the new dog's id for the get, update, and delete requests
         if (res.getStatus() === 201) {
-          bru.setVar("cardId", res.getBody()._id);
+          bru.setVar("dogId", res.getBody()._id);
         }
     - type: tests
       code: |-
@@ -44,18 +44,18 @@ runtime:
           expect(res.getStatus()).to.equal(201);
         });
 
-        test("sets a Location header pointing at the new card", function () {
-          expect(res.getHeader("location")).to.equal(`/api/cards/${body._id}`);
+        test("sets a Location header pointing at the new dog", function () {
+          expect(res.getHeader("location")).to.equal(`/api/dogs/${body._id}`);
         });
 
-        test("returns the card with the fields that were sent", function () {
+        test("returns the dog with the fields that were sent", function () {
           expect(body.name).to.equal(bru.getVar("dogName"));
           expect(body.breed).to.equal("Beagle");
           expect(body.age).to.equal(2);
           expect(body.price).to.equal(123);
         });
 
-        test("the card belongs to the logged-in user", function () {
+        test("the dog belongs to the logged-in user", function () {
           expect(body.userId).to.equal(bru.getVar("userId"));
         });
 

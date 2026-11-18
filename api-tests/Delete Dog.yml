@@ -1,11 +1,11 @@
 info:
-  name: Delete Card
+  name: Delete Dog
   type: http
   seq: 9
 
 http:
   method: DELETE
-  url: "{{baseURL}}/api/cards/{{cardId}}"
+  url: "{{baseURL}}/api/dogs/{{dogId}}"
   auth:
     type: bearer
     token: "{{token}}"
