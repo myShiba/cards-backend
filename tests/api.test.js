@@ -99,6 +99,17 @@ describe('Registration', () => {
     });
 
     expect(res.status).toBe(400);
+    expect(res.body.error).toBe('email is required');
+  });
+
+  test('requires an email address when creating a user model', async () => {
+    const user = new User({ login: 'noemail', password: 'password123' });
+
+    await expect(user.validate()).rejects.toMatchObject({
+      errors: {
+        email: expect.objectContaining({ kind: 'required' })
+      }
+    });
   });
 
   test('stores a hash, never the plain-text password', async () => {

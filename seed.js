@@ -26,6 +26,7 @@ async function seedDB() {
       lastName: 'Aedo',
       login: 'johnaedo',
       password: 'ucf123!', // hashed by the User model before saving
+      email: 'johnaedo@example.com',
       role: 'shelter'
     });
     console.log('Created shelter account: johnaedo');
