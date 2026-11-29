@@ -7,5 +7,7 @@ const router = express.Router();
 // Logging in is an action rather than a resource, so this is the one
 // deliberate, conventional exception to noun-only REST URLs.
 router.post('/login', auth.login);
+router.post('/verify-email', auth.verifyEmail);
+router.post('/resend-verification', auth.resendVerification);
 
 module.exports = router;

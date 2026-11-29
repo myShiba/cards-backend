@@ -4,10 +4,10 @@ info:
   description: |
     RESTful backend API for managing dog listings.
 
-    **Authentication:** register (`POST /api/users`) or log in (`POST /api/auth/login`)
-    to get a token, then click **Authorize** and paste it. Protected routes expect
-    the header `Authorization: Bearer <token>`. Users can only read and change their
-    own account and dog listings.
+    **Authentication:** register (`POST /api/users`) and verify the emailed code
+    (`POST /api/auth/verify-email`) to get a token, or log in
+    (`POST /api/auth/login`). Protected routes expect the header
+    `Authorization: Bearer <token>`. Existing accounts are not required to verify.
   version: 2.0.0
   contact:
     name: John Aedo
@@ -66,12 +66,60 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/Error'
+        '403':
+          description: The account email has not been verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+
+  /api/auth/verify-email:
+    post:
+      tags: [Auth]
+      summary: Verify an email address
+      description: Confirms the 6-digit code emailed during registration and returns an authentication token.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyEmailRequest'
+      responses:
+        '200':
+          description: Email verified
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+
+  /api/auth/resend-verification:
+    post:
+      tags: [Auth]
+      summary: Resend an email verification code
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email:
+                  type: string
+                  format: email
+      responses:
+        '200':
+          description: A generic response that does not reveal whether the account exists
+        '400':
+          $ref: '#/components/responses/BadRequest'
 
   /api/users:
     post:
       tags: [Users]
       summary: Register a new user
-      description: Creates an account and logs the new user in. `role` may be `user` (default) or `shelter`; only shelter accounts can add dogs.
+      description: Creates an unverified account and emails a 6-digit verification code. `role` may be `user` (default) or `shelter`; only shelter accounts can add dogs.
       requestBody:
         required: true
         content:
@@ -80,7 +128,7 @@ paths:
               $ref: '#/components/schemas/RegisterRequest'
       responses:
         '201':
-          description: User created
+          description: User created; verification is required before login
           headers:
             Location:
               description: URL of the new user
@@ -90,7 +138,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/AuthResponse'
+                $ref: '#/components/schemas/RegistrationAccepted'
         '400':
           $ref: '#/components/responses/BadRequest'
         '409':
@@ -288,9 +336,30 @@ components:
           format: password
           example: ucf123!
 
+    VerifyEmailRequest:
+      type: object
+      required: [email, code]
+      properties:
+        email:
+          type: string
+          format: email
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+
+    RegistrationAccepted:
+      type: object
+      properties:
+        message:
+          type: string
+          example: Verification code sent
+        email:
+          type: string
+          format: email
+
     RegisterRequest:
       type: object
-      required: [login, password]
+      required: [login, password, email]
       properties:
         firstName:
           type: string
@@ -307,6 +376,11 @@ components:
           example: foobar123!
         email:
           type: string
+          format: email
+          example: moxie@example.com
+        emailVerified:
+          type: boolean
+          description: Whether the email address has been verified
           example: moxie@example.com
         role:
           type: string

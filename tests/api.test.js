@@ -1,17 +1,23 @@
-import { describe, test, beforeAll, afterAll, afterEach, expect } from 'vitest';
+import { describe, test, beforeAll, afterAll, afterEach, expect, vi } from 'vitest';
 import request from 'supertest';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
 import { User, Dog } from '../models';
 
+const emailVerification = require('../services/emailVerification');
 let mongoServer;
 let app;
+const verificationCodes = new Map();
 
 beforeAll(async () => {
   // A throwaway MongoDB that lives in memory for the length of the test run
   mongoServer = await MongoMemoryServer.create();
   process.env.MONGODB_URI = mongoServer.getUri();
   process.env.JWT_SECRET = 'test-secret';
+  vi.spyOn(emailVerification, 'isConfigured').mockReturnValue(true);
+  vi.spyOn(emailVerification, 'sendVerificationEmail').mockImplementation(async (email, code) => {
+    verificationCodes.set(email, code);
+  });
 
   // Important: load the app AFTER setting the environment variables
   app = require('../server');
@@ -25,16 +31,22 @@ afterAll(async () => {
 afterEach(async () => {
   await User.deleteMany({});
   await Dog.deleteMany({});
+  verificationCodes.clear();
 });
 
 // --- Helpers --------------------------------------------------------------
 
-// Registers a user through the API and returns { token, user }
+// Registers and verifies a user through the API, returning { token, user }
 const register = async (login = 'tester', password = 'secret123', role = 'user') => {
+  const email = `${login}@example.test`;
   const res = await request(app)
     .post('/api/users')
-    .send({ login, password, firstName: 'Test', lastName: 'User', role });
-  return res.body;
+    .send({ login, password, firstName: 'Test', lastName: 'User', email, role });
+  if (res.status !== 201) return res.body;
+  const verification = await request(app)
+    .post('/api/auth/verify-email')
+    .send({ email, code: verificationCodes.get(email) });
+  return verification.body;
 };
 
 const auth = (token) => ({ Authorization: `Bearer ${token}` });
@@ -61,7 +73,7 @@ describe('Health check', () => {
 });
 
 describe('Registration', () => {
-  test('POST /api/users creates a user and returns a token', async () => {
+  test('POST /api/users creates an unverified user and sends a code without a token', async () => {
     const res = await request(app).post('/api/users').send({
       login: 'newuser',
       password: 'password123',
@@ -71,9 +83,22 @@ describe('Registration', () => {
     });
 
     expect(res.status).toBe(201);
-    expect(res.body.token).toBeTypeOf('string');
-    expect(res.body.user.login).toBe('newuser');
-    expect(res.headers.location).toBe(`/api/users/${res.body.user._id}`);
+    expect(res.body).toEqual({ message: 'Verification code sent', email: 'new@user.com' });
+    expect(res.body).not.toHaveProperty('token');
+    expect(verificationCodes.get('new@user.com')).toMatch(/^\d{6}$/);
+    const stored = await User.findOne({ login: 'newuser' }).select('+emailVerificationCodeHash');
+    expect(stored.emailVerified).toBe(false);
+    expect(stored.emailVerificationCodeHash).not.toBe(verificationCodes.get('new@user.com'));
+    expect(res.headers.location).toBe(`/api/users/${stored._id}`);
+  });
+
+  test('requires an email address for registration', async () => {
+    const res = await request(app).post('/api/users').send({
+      login: 'noemail',
+      password: 'password123'
+    });
+
+    expect(res.status).toBe(400);
   });
 
   test('stores a hash, never the plain-text password', async () => {
@@ -91,10 +116,21 @@ describe('Registration', () => {
   test('allows registration as a shelter', async () => {
     const res = await request(app)
       .post('/api/users')
-      .send({ login: 'shelter', password: 'pw', role: 'shelter' });
+      .send({
+        login: 'shelter',
+        password: 'pw',
+        email: 'shelter@example.test',
+        role: 'shelter'
+      });
 
     expect(res.status).toBe(201);
-    expect(res.body.user.role).toBe('shelter');
+    const verified = await request(app)
+      .post('/api/auth/verify-email')
+      .send({
+        email: 'shelter@example.test',
+        code: verificationCodes.get('shelter@example.test')
+      });
+    expect(verified.body.user.role).toBe('shelter');
   });
 
   test('rejects roles other than user or shelter', async () => {
@@ -113,6 +149,16 @@ describe('Registration', () => {
   test('returns 409 if the login is taken', async () => {
     await register('taken');
     const res = await request(app).post('/api/users').send({ login: 'taken', password: 'x' });
+    expect(res.status).toBe(409);
+  });
+
+  test('returns 409 if the email is already in use', async () => {
+    await register('first');
+    const res = await request(app).post('/api/users').send({
+      login: 'second',
+      password: 'password123',
+      email: 'first@example.test'
+    });
     expect(res.status).toBe(409);
   });
 });
@@ -140,6 +186,66 @@ describe('Login', () => {
 
     expect(res.status).toBe(401);
     expect(res.body.error).toBe('Invalid login or password');
+  });
+
+  test('does not allow login before email verification', async () => {
+    await request(app).post('/api/users').send({
+      login: 'unverified',
+      password: 'correctpassword',
+      email: 'unverified@example.test'
+    });
+
+    const res = await request(app)
+      .post('/api/auth/login')
+      .send({ login: 'unverified', password: 'correctpassword' });
+
+    expect(res.status).toBe(403);
+    expect(res.body.error).toContain('verify your email');
+  });
+
+  test('verifies a valid code and rejects an incorrect or reused code', async () => {
+    const email = 'verify@example.test';
+    await request(app).post('/api/users').send({
+      login: 'verify',
+      password: 'correctpassword',
+      email
+    });
+
+    const code = verificationCodes.get(email);
+    const invalidCode = code === '000000' ? '000001' : '000000';
+    const invalid = await request(app)
+      .post('/api/auth/verify-email')
+      .send({ email, code: invalidCode });
+    expect(invalid.status).toBe(400);
+
+    const verified = await request(app)
+      .post('/api/auth/verify-email')
+      .send({ email, code });
+    expect(verified.status).toBe(200);
+    expect(verified.body.token).toBeTypeOf('string');
+    expect(verified.body.user.login).toBe('verify');
+
+    const reused = await request(app)
+      .post('/api/auth/verify-email')
+      .send({ email, code });
+    expect(reused.status).toBe(400);
+  });
+
+  test('existing and admin accounts without verification data remain able to log in', async () => {
+    const password = 'existingpassword';
+    const hash = await require('bcryptjs').hash(password, 10);
+    await User.collection.insertMany([
+      { login: 'existing', password: hash, email: '' },
+      { login: 'admin', password: hash, email: '', role: 'admin' }
+    ]);
+
+    for (const login of ['existing', 'admin']) {
+      const res = await request(app)
+        .post('/api/auth/login')
+        .send({ login, password });
+      expect(res.status).toBe(200);
+      expect(res.body.token).toBeTypeOf('string');
+    }
   });
 
   test('returns 401 for an unknown user', async () => {

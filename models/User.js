@@ -35,6 +35,24 @@ const userSchema = new mongoose.Schema(
       default: '',
       trim: true
     },
+    emailVerified: {
+      // Accounts created before email verification stay trusted.
+      type: Boolean,
+      default: true
+    },
+    emailVerificationCodeHash: {
+      type: String,
+      select: false
+    },
+    emailVerificationExpiresAt: {
+      type: Date,
+      select: false
+    },
+    emailVerificationAttempts: {
+      type: Number,
+      default: 0,
+      select: false
+    },
     role: {
       type: String,
       enum: ['user', 'shelter'],

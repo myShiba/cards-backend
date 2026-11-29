@@ -33,17 +33,10 @@ runtime:
           expect(res.getStatus()).to.equal(201);
         });
 
-        test("returns a token and the new user", function () {
-          expect(body.token).to.be.a("string");
-          expect(body.user.login).to.equal(bru.getVar("newLogin"));
-        });
-
-        test("never returns the password", function () {
-          expect(body.user).to.not.have.property("password");
-        });
-
-        test("ignores any role sent by the client", function () {
-          expect(body.user.role).to.equal("user");
+        test("sends an email verification code", function () {
+          expect(body.message).to.equal("Verification code sent");
+          expect(body.email).to.equal("johndoe@example.com");
+          expect(body).to.not.have.property("token");
         });
 
 settings:
