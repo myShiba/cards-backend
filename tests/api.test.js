@@ -41,7 +41,15 @@ const register = async (login = 'tester', password = 'secret123', role = 'user')
   const email = `${login}@example.test`;
   const res = await request(app)
     .post('/api/users')
-    .send({ login, password, firstName: 'Test', lastName: 'User', email, role });
+    .send({
+      login,
+      password,
+      ...(role === 'shelter'
+        ? { shelterName: 'Test Shelter' }
+        : { firstName: 'Test', lastName: 'User' }),
+      email,
+      role
+    });
   if (res.status !== 201) return res.body;
   const verification = await request(app)
     .post('/api/auth/verify-email')
@@ -95,7 +103,9 @@ describe('Registration', () => {
   test('requires an email address for registration', async () => {
     const res = await request(app).post('/api/users').send({
       login: 'noemail',
-      password: 'password123'
+      password: 'password123',
+      firstName: 'No',
+      lastName: 'Email'
     });
 
     expect(res.status).toBe(400);
@@ -131,10 +141,15 @@ describe('Registration', () => {
         login: 'shelter',
         password: 'pw',
         email: 'shelter@example.test',
-        role: 'shelter'
+        role: 'shelter',
+        shelterName: 'Happy Tails Rescue'
       });
 
     expect(res.status).toBe(201);
+    const stored = await User.findOne({ login: 'shelter' });
+    expect(stored.shelterName).toBe('Happy Tails Rescue');
+    expect(stored.firstName).toBe('');
+    expect(stored.lastName).toBe('');
     const verified = await request(app)
       .post('/api/auth/verify-email')
       .send({
@@ -142,6 +157,29 @@ describe('Registration', () => {
         code: verificationCodes.get('shelter@example.test')
       });
     expect(verified.body.user.role).toBe('shelter');
+  });
+
+  test('requires an adopter first and last name', async () => {
+    const res = await request(app).post('/api/users').send({
+      login: 'nameless-adopter',
+      password: 'password123',
+      email: 'adopter@example.test'
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('firstName and lastName');
+  });
+
+  test('requires a shelter name for shelter registration', async () => {
+    const res = await request(app).post('/api/users').send({
+      login: 'unnamed-shelter',
+      password: 'password123',
+      email: 'shelter@example.test',
+      role: 'shelter'
+    });
+
+    expect(res.status).toBe(400);
+    expect(res.body.error).toContain('shelterName');
   });
 
   test('rejects roles other than user or shelter', async () => {
@@ -159,7 +197,12 @@ describe('Registration', () => {
 
   test('returns 409 if the login is taken', async () => {
     await register('taken');
-    const res = await request(app).post('/api/users').send({ login: 'taken', password: 'x' });
+    const res = await request(app).post('/api/users').send({
+      login: 'taken',
+      password: 'x',
+      firstName: 'Another',
+      lastName: 'User'
+    });
     expect(res.status).toBe(409);
   });
 
@@ -168,6 +211,8 @@ describe('Registration', () => {
     const res = await request(app).post('/api/users').send({
       login: 'second',
       password: 'password123',
+      firstName: 'Second',
+      lastName: 'User',
       email: 'first@example.test'
     });
     expect(res.status).toBe(409);
@@ -203,6 +248,8 @@ describe('Login', () => {
     await request(app).post('/api/users').send({
       login: 'unverified',
       password: 'correctpassword',
+      firstName: 'Unverified',
+      lastName: 'User',
       email: 'unverified@example.test'
     });
 
@@ -219,6 +266,8 @@ describe('Login', () => {
     await request(app).post('/api/users').send({
       login: 'verify',
       password: 'correctpassword',
+      firstName: 'Verify',
+      lastName: 'User',
       email
     });
 

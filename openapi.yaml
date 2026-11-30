@@ -119,7 +119,7 @@ paths:
     post:
       tags: [Users]
       summary: Register a new user
-      description: Creates an unverified account and emails a 6-digit verification code. `role` may be `user` (default) or `shelter`; only shelter accounts can add dogs.
+      description: Creates an unverified account and emails a 6-digit verification code. Adopters (`user`) must provide firstName and lastName; shelters must provide shelterName. Only shelter accounts can add dogs.
       requestBody:
         required: true
         content:
@@ -361,12 +361,23 @@ components:
       type: object
       required: [login, password, email]
       properties:
+        role:
+          type: string
+          enum: [user, shelter]
+          default: user
+          description: Select shelter to register a shelter account; only shelters can add dogs.
         firstName:
           type: string
+          description: Required for adopter accounts.
           example: Moxie
         lastName:
           type: string
+          description: Required for adopter accounts.
           example: Aedo
+        shelterName:
+          type: string
+          description: Required for shelter accounts.
+          example: Happy Tails Rescue
         login:
           type: string
           example: moxie
@@ -382,12 +393,6 @@ components:
           type: boolean
           description: Whether the email address has been verified
           example: moxie@example.com
-        role:
-          type: string
-          enum: [user, shelter]
-          default: user
-          description: Select shelter to register a shelter account; only shelters can add dogs.
-
     User:
       type: object
       properties:
@@ -397,6 +402,8 @@ components:
         firstName:
           type: string
         lastName:
+          type: string
+        shelterName:
           type: string
         login:
           type: string

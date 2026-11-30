@@ -17,6 +17,11 @@ const userSchema = new mongoose.Schema(
       default: '',
       trim: true
     },
+    shelterName: {
+      type: String,
+      default: '',
+      trim: true
+    },
     login: {
       type: String,
       required: [true, 'Login username is required'],

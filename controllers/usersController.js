@@ -7,6 +7,7 @@ exports.createUser = async (req, res, next) => {
     const {
       firstName = '',
       lastName = '',
+      shelterName = '',
       login,
       password,
       email,
@@ -15,6 +16,18 @@ exports.createUser = async (req, res, next) => {
 
     if (!['user', 'shelter'].includes(role)) {
       return res.status(400).json({ error: 'role must be user or shelter' });
+    }
+    if (
+      role === 'user' &&
+      (typeof firstName !== 'string' ||
+        !firstName.trim() ||
+        typeof lastName !== 'string' ||
+        !lastName.trim())
+    ) {
+      return res.status(400).json({ error: 'firstName and lastName are required for user accounts' });
+    }
+    if (role === 'shelter' && (typeof shelterName !== 'string' || !shelterName.trim())) {
+      return res.status(400).json({ error: 'shelterName is required for shelters' });
     }
     if (!login || !password) {
       return res.status(400).json({ error: 'login and password are required' });
@@ -47,8 +60,9 @@ exports.createUser = async (req, res, next) => {
     // roles cannot be assigned through this endpoint.
     // The password is hashed by the User model before it is saved.
     const user = await User.create({
-      firstName: String(firstName),
-      lastName: String(lastName),
+      firstName: role === 'user' ? firstName.trim() : '',
+      lastName: role === 'user' ? lastName.trim() : '',
+      shelterName: role === 'shelter' ? shelterName.trim() : '',
       login: String(login),
       password: String(password),
       email: normalizedEmail,
