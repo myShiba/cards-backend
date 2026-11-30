@@ -56,13 +56,13 @@ jobs:
 
       # Copy only what the API needs to run. --delete removes files you've
       # deleted from the repository; excluded paths are never touched, so the
-      # server's own .env and node_modules stay put.
+      # server's own .env, node_modules, and uploaded dog photos stay put.
       - name: Copy the API code to the droplet
         if: github.event_name == 'push' && env.DROPLET_HOST != ''
         run: >
           rsync -az --delete --no-owner --no-group
           --exclude '.git/' --exclude '.github/' --exclude 'node_modules/'
-          --exclude '.env' --exclude 'tests/' --exclude 'api-tests/' --exclude 'tutorials/'
+          --exclude '.env' --exclude 'uploads/' --exclude 'tests/' --exclude 'api-tests/' --exclude 'tutorials/'
           -e "ssh -i ~/.ssh/deploy_key"
           ./ "$DROPLET_USER@$DROPLET_HOST:$APP_DIR/"
 
