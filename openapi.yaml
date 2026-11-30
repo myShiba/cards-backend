@@ -13,6 +13,9 @@ info:
     `inquiry:join` and `{ inquiryId }`; send `{ inquiryId, body }` with
     `inquiry:message:send`. The sender receives an acknowledgement, while other
     participants receive persisted messages as `inquiry:message` events.
+    Purchase request changes are sent to both participants as
+    `purchase-request:created` and `purchase-request:updated` events containing
+    `requestId`, `dogId`, `dogName`, and `status`.
   version: 2.0.0
   contact:
     name: John Aedo
@@ -28,6 +31,7 @@ tags:
   - name: Users
   - name: Dogs
   - name: Inquiries
+  - name: Purchase Requests
 
 paths:
   /api/ping:
@@ -490,6 +494,37 @@ paths:
         '409':
           $ref: '#/components/responses/Conflict'
 
+  /api/dogs/{id}/purchase-requests:
+    post:
+      tags: [Purchase Requests]
+      summary: Request to purchase an available dog
+      description: Adopter accounts only. The shelter is notified and may accept or decline. No payment is processed.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DogId'
+      responses:
+        '201':
+          description: Purchase request created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseRequestResult'
+        '200':
+          description: A previously declined request was resubmitted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseRequestResult'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+
   /api/inquiries:
     get:
       tags: [Inquiries]
@@ -532,6 +567,62 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+
+  /api/purchase-requests:
+    get:
+      tags: [Purchase Requests]
+      summary: List purchase requests for the current adopter or shelter
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Purchase requests scoped to the current account
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PurchaseRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/purchase-requests/{id}/status:
+    parameters:
+      - $ref: '#/components/parameters/PurchaseRequestId'
+    patch:
+      tags: [Purchase Requests]
+      summary: Accept or decline a purchase request
+      description: Only the listing shelter can decide. Accepting reserves the dog by moving it to pending; declining leaves it available.
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status:
+                  type: string
+                  enum: [accepted, declined]
+      responses:
+        '200':
+          description: Purchase request decision recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurchaseRequestResult'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 
   /api/inquiries/{id}/status:
     parameters:
@@ -642,6 +733,14 @@ components:
       in: path
       required: true
       description: The inquiry's id
+      schema:
+        type: string
+        example: 6accf63063fba309139648cb
+    PurchaseRequestId:
+      name: id
+      in: path
+      required: true
+      description: The purchase request's id
       schema:
         type: string
         example: 6accf63063fba309139648cb
@@ -871,6 +970,44 @@ components:
         body:
           type: string
           maxLength: 2000
+        createdAt:
+          type: string
+          format: date-time
+
+    PurchaseRequestResult:
+      type: object
+      properties:
+        requestId:
+          type: string
+        status:
+          type: string
+          enum: [pending, accepted, declined]
+        dogStatus:
+          type: string
+          enum: [available, pending, adopted]
+
+    PurchaseRequest:
+      type: object
+      properties:
+        _id:
+          type: string
+        dogId:
+          $ref: '#/components/schemas/Dog'
+        adopterId:
+          type: object
+          properties:
+            firstName:
+              type: string
+            lastName:
+              type: string
+        shelterId:
+          type: object
+          properties:
+            shelterName:
+              type: string
+        status:
+          type: string
+          enum: [pending, accepted, declined]
         createdAt:
           type: string
           format: date-time

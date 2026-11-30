@@ -7,7 +7,7 @@ import { io as connectSocket } from 'socket.io-client';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { User, Dog, Inquiry, Message } from '../models';
+import { User, Dog, Inquiry, Message, PurchaseRequest } from '../models';
 
 const emailVerification = require('../services/emailVerification');
 const uploadDir = path.join(os.tmpdir(), `mern-cards-api-tests-${process.pid}`);
@@ -51,6 +51,7 @@ afterEach(async () => {
   openSockets.clear();
   await Message.deleteMany({});
   await Inquiry.deleteMany({});
+  await PurchaseRequest.deleteMany({});
   await User.deleteMany({});
   await Dog.deleteMany({});
   verificationCodes.clear();
@@ -831,5 +832,128 @@ describe('Adoption inquiries and chat', () => {
     expect(response.status).toBe(409);
     expect(await Inquiry.countDocuments()).toBe(0);
     expect(await Message.countDocuments()).toBe(0);
+  });
+});
+
+describe('Dog purchase requests', () => {
+  test('adopters can request dogs and shelters can accept or decline requests', async () => {
+    const adopter = await register('purchase-adopter');
+    const secondAdopter = await register('purchase-adopter-two');
+    const shelter = await register('purchase-shelter', 'secret123', 'shelter');
+    const otherShelter = await register('other-purchase-shelter', 'secret123', 'shelter');
+    const dog = await Dog.create({ ...sampleDog, userId: shelter.user._id });
+    const requestUrl = `/api/dogs/${dog._id}/purchase-requests`;
+
+    const created = await request(app).post(requestUrl).set(auth(adopter.token)).send({});
+    const duplicate = await request(app).post(requestUrl).set(auth(adopter.token)).send({});
+    const secondCreated = await request(app).post(requestUrl).set(auth(secondAdopter.token)).send({});
+    const adopterCannotDecide = await request(app)
+      .patch(`/api/purchase-requests/${created.body.requestId}/status`)
+      .set(auth(adopter.token))
+      .send({ status: 'accepted' });
+    const otherShelterCannotDecide = await request(app)
+      .patch(`/api/purchase-requests/${created.body.requestId}/status`)
+      .set(auth(otherShelter.token))
+      .send({ status: 'accepted' });
+    const shelterInbox = await request(app)
+      .get('/api/purchase-requests')
+      .set(auth(shelter.token));
+
+    expect(created.status).toBe(201);
+    expect(duplicate.status).toBe(409);
+    expect(secondCreated.status).toBe(201);
+    expect(adopterCannotDecide.status).toBe(403);
+    expect(otherShelterCannotDecide.status).toBe(403);
+    expect(shelterInbox.body).toHaveLength(2);
+    expect(shelterInbox.body[0].dogId.name).toBe('Rex');
+    expect(shelterInbox.body[0].adopterId.firstName).toBe('Test');
+
+    const declined = await request(app)
+      .patch(`/api/purchase-requests/${created.body.requestId}/status`)
+      .set(auth(shelter.token))
+      .send({ status: 'declined' });
+    const afterDecline = await Dog.findById(dog._id);
+    const resubmitted = await request(app).post(requestUrl).set(auth(adopter.token)).send({});
+    const accepted = await request(app)
+      .patch(`/api/purchase-requests/${secondCreated.body.requestId}/status`)
+      .set(auth(shelter.token))
+      .send({ status: 'accepted' });
+    const finalDog = await Dog.findById(dog._id);
+    const adopterRequests = await request(app)
+      .get('/api/purchase-requests')
+      .set(auth(adopter.token));
+    const secondAdopterRequests = await request(app)
+      .get('/api/purchase-requests')
+      .set(auth(secondAdopter.token));
+
+    expect(declined.status).toBe(200);
+    expect(afterDecline.status).toBe('available');
+    expect(resubmitted.status).toBe(200);
+    expect(resubmitted.body.requestId).toBe(created.body.requestId);
+    expect(accepted.status).toBe(200);
+    expect(accepted.body.dogStatus).toBe('pending');
+    expect(finalDog.status).toBe('pending');
+    expect(adopterRequests.body[0].status).toBe('declined');
+    expect(secondAdopterRequests.body[0].status).toBe('accepted');
+  });
+
+  test('only adopters can request available dogs', async () => {
+    const adopter = await register('unavailable-purchase-adopter');
+    const shelter = await register('unavailable-purchase-shelter', 'secret123', 'shelter');
+    const dog = await Dog.create({
+      ...sampleDog,
+      status: 'pending',
+      userId: shelter.user._id
+    });
+
+    const unavailable = await request(app)
+      .post(`/api/dogs/${dog._id}/purchase-requests`)
+      .set(auth(adopter.token))
+      .send({});
+    const shelterCannotRequest = await request(app)
+      .post(`/api/dogs/${dog._id}/purchase-requests`)
+      .set(auth(shelter.token))
+      .send({});
+
+    expect(unavailable.status).toBe(409);
+    expect(shelterCannotRequest.status).toBe(403);
+    expect(await PurchaseRequest.countDocuments()).toBe(0);
+  });
+
+  test('notifies shelter of new requests and adopters of decisions over Socket.IO', async () => {
+    const adopter = await register('purchase-notification-adopter');
+    const shelter = await register('purchase-notification-shelter', 'secret123', 'shelter');
+    const dog = await Dog.create({ ...sampleDog, userId: shelter.user._id });
+    const shelterSocket = await connectAuthedSocket(shelter.token);
+    const requestNotification = new Promise((resolve) => {
+      shelterSocket.once('purchase-request:created', resolve);
+    });
+
+    const created = await request(app)
+      .post(`/api/dogs/${dog._id}/purchase-requests`)
+      .set(auth(adopter.token))
+      .send({});
+    const notifiedShelter = await requestNotification;
+    const adopterSocket = await connectAuthedSocket(adopter.token);
+    const decisionNotification = new Promise((resolve) => {
+      adopterSocket.once('purchase-request:updated', resolve);
+    });
+    const accepted = await request(app)
+      .patch(`/api/purchase-requests/${created.body.requestId}/status`)
+      .set(auth(shelter.token))
+      .send({ status: 'accepted' });
+
+    expect(created.status).toBe(201);
+    expect(notifiedShelter).toMatchObject({
+      requestId: created.body.requestId,
+      dogId: String(dog._id),
+      dogName: dog.name,
+      status: 'pending'
+    });
+    expect(accepted.status).toBe(200);
+    expect(await decisionNotification).toMatchObject({
+      requestId: created.body.requestId,
+      status: 'accepted'
+    });
   });
 });
