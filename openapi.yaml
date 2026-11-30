@@ -125,6 +125,42 @@ paths:
         '400':
           $ref: '#/components/responses/BadRequest'
 
+  /api/auth/forgot-password:
+    post:
+      tags: [Auth]
+      summary: Request a password reset code
+      description: Sends a short-lived reset code when a verified account exists for the email. The response does not reveal whether the account exists.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ForgotPasswordRequest'
+      responses:
+        '200':
+          description: Generic response that does not reveal whether the account exists
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '503':
+          description: Password reset email is not configured
+
+  /api/auth/reset-password:
+    post:
+      tags: [Auth]
+      summary: Reset a password
+      description: Sets a new password with a valid, unexpired 6-digit code. Codes expire after 10 minutes and allow up to five attempts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetPasswordRequest'
+      responses:
+        '200':
+          description: Password reset successfully
+        '400':
+          description: The request is invalid or the reset code is invalid or expired
+
   /api/users:
     post:
       tags: [Users]
@@ -768,6 +804,28 @@ components:
         code:
           type: string
           pattern: '^[0-9]{6}$'
+
+    ForgotPasswordRequest:
+      type: object
+      required: [email]
+      properties:
+        email:
+          type: string
+          format: email
+
+    ResetPasswordRequest:
+      type: object
+      required: [email, code, newPassword]
+      properties:
+        email:
+          type: string
+          format: email
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+        newPassword:
+          type: string
+          format: password
 
     RegistrationAccepted:
       type: object

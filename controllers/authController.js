@@ -12,6 +12,15 @@ async function issueVerificationCode(user) {
   await emailVerification.sendVerificationEmail(user.email, code);
 }
 
+function codeMatches(code, actualHash) {
+  const expectedHash = emailVerification.hashCode(code);
+  return (
+    typeof actualHash === 'string' &&
+    actualHash.length === expectedHash.length &&
+    crypto.timingSafeEqual(Buffer.from(actualHash), Buffer.from(expectedHash))
+  );
+}
+
 // POST /api/auth/login
 exports.login = async (req, res, next) => {
   try {
@@ -60,13 +69,8 @@ exports.verifyEmail = async (req, res, next) => {
       return res.status(400).json({ error: 'Verification code is invalid or expired' });
     }
 
-    const expectedHash = emailVerification.hashCode(String(code));
-    const actualHash = user.emailVerificationCodeHash || '';
-    const matches =
-      actualHash.length === expectedHash.length &&
-      crypto.timingSafeEqual(Buffer.from(actualHash), Buffer.from(expectedHash));
     if (
-      !matches ||
+      !codeMatches(String(code), user.emailVerificationCodeHash) ||
       !user.emailVerificationExpiresAt ||
       user.emailVerificationExpiresAt.getTime() <= Date.now()
     ) {
@@ -82,6 +86,102 @@ exports.verifyEmail = async (req, res, next) => {
     await user.save();
 
     res.status(200).json({ token: createToken(user), user });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/auth/forgot-password
+exports.forgotPassword = async (req, res, next) => {
+  try {
+    const { email } = req.body || {};
+    if (typeof email !== 'string' || !email.trim()) {
+      return res.status(400).json({ error: 'email is required' });
+    }
+
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
+      return res.status(400).json({ error: 'A valid email address is required' });
+    }
+    if (!emailVerification.isConfigured()) {
+      return res.status(503).json({ error: 'Password reset email is not configured' });
+    }
+
+    const user = await User.findOne({ email: normalizedEmail }).select(
+      '+passwordResetCodeHash +passwordResetExpiresAt +passwordResetAttempts'
+    );
+    if (user && user.emailVerified !== false) {
+      const code = emailVerification.createCode();
+      user.passwordResetCodeHash = emailVerification.hashCode(code);
+      user.passwordResetExpiresAt = new Date(Date.now() + emailVerification.CODE_TTL_MS);
+      user.passwordResetAttempts = 0;
+      await user.save();
+      try {
+        await emailVerification.sendPasswordResetEmail(user.email, code);
+      } catch (err) {
+        user.passwordResetCodeHash = undefined;
+        user.passwordResetExpiresAt = undefined;
+        user.passwordResetAttempts = 0;
+        await user.save();
+        throw err;
+      }
+    }
+
+    res.status(200).json({
+      message: 'If an account exists for that email, a password reset code has been sent'
+    });
+  } catch (err) {
+    next(err);
+  }
+};
+
+// POST /api/auth/reset-password
+exports.resetPassword = async (req, res, next) => {
+  try {
+    const { email, code, newPassword } = req.body || {};
+    if (
+      typeof email !== 'string' ||
+      !email.trim() ||
+      typeof code !== 'string' ||
+      !/^\d{6}$/.test(code) ||
+      typeof newPassword !== 'string' ||
+      !newPassword
+    ) {
+      return res.status(400).json({
+        error: 'A valid email, 6-digit code, and new password are required'
+      });
+    }
+
+    const user = await User.findOne({ email: email.trim().toLowerCase() }).select(
+      '+passwordResetCodeHash +passwordResetExpiresAt +passwordResetAttempts'
+    );
+    if (!user || user.emailVerified === false) {
+      return res.status(400).json({ error: 'Reset code is invalid or expired' });
+    }
+
+    const attempts = user.passwordResetAttempts || 0;
+    const hasAttempts = attempts < emailVerification.MAX_CODE_ATTEMPTS;
+    const isUnexpired =
+      user.passwordResetExpiresAt && user.passwordResetExpiresAt.getTime() > Date.now();
+    if (
+      !hasAttempts ||
+      !isUnexpired ||
+      !codeMatches(code, user.passwordResetCodeHash)
+    ) {
+      if (hasAttempts) {
+        user.passwordResetAttempts = attempts + 1;
+        await user.save();
+      }
+      return res.status(400).json({ error: 'Reset code is invalid or expired' });
+    }
+
+    user.password = newPassword;
+    user.passwordResetCodeHash = undefined;
+    user.passwordResetExpiresAt = undefined;
+    user.passwordResetAttempts = 0;
+    await user.save();
+
+    res.status(200).json({ message: 'Password reset successfully' });
   } catch (err) {
     next(err);
   }

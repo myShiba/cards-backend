@@ -18,6 +18,7 @@ let realtimeServer;
 let socketUrl;
 const openSockets = new Set();
 const verificationCodes = new Map();
+const passwordResetCodes = new Map();
 
 beforeAll(async () => {
   // A throwaway MongoDB that lives in memory for the length of the test run
@@ -28,6 +29,9 @@ beforeAll(async () => {
   vi.spyOn(emailVerification, 'isConfigured').mockReturnValue(true);
   vi.spyOn(emailVerification, 'sendVerificationEmail').mockImplementation(async (email, code) => {
     verificationCodes.set(email, code);
+  });
+  vi.spyOn(emailVerification, 'sendPasswordResetEmail').mockImplementation(async (email, code) => {
+    passwordResetCodes.set(email, code);
   });
 
   // Important: load the app AFTER setting the environment variables
@@ -55,6 +59,7 @@ afterEach(async () => {
   await User.deleteMany({});
   await Dog.deleteMany({});
   verificationCodes.clear();
+  passwordResetCodes.clear();
 });
 
 // --- Helpers --------------------------------------------------------------
@@ -356,6 +361,74 @@ describe('Login', () => {
       .post('/api/auth/login')
       .send({ login: { $ne: null }, password: 'secret' });
     expect(res.status).toBe(401);
+  });
+});
+
+describe('Password reset', () => {
+  test('sends a reset code without revealing whether an email belongs to an account', async () => {
+    await register('reset-request', 'oldpassword');
+    const requestBody = { email: 'reset-request@example.test' };
+    const knownEmail = await request(app).post('/api/auth/forgot-password').send(requestBody);
+    const unknownEmail = await request(app)
+      .post('/api/auth/forgot-password')
+      .send({ email: 'unknown@example.test' });
+
+    expect(knownEmail.status).toBe(200);
+    expect(knownEmail.body).toEqual(unknownEmail.body);
+    expect(knownEmail.body.message).toContain('If an account exists');
+    expect(passwordResetCodes.get(requestBody.email)).toMatch(/^\d{6}$/);
+
+    const stored = await User.findOne({ email: requestBody.email }).select(
+      '+passwordResetCodeHash +passwordResetExpiresAt +passwordResetAttempts'
+    );
+    expect(stored.passwordResetCodeHash).not.toBe(passwordResetCodes.get(requestBody.email));
+    expect(stored.passwordResetExpiresAt.getTime()).toBeGreaterThan(Date.now());
+    expect(stored.passwordResetAttempts).toBe(0);
+  });
+
+  test('resets the password once with a valid code', async () => {
+    await register('reset-valid', 'oldpassword');
+    const email = 'reset-valid@example.test';
+    await request(app).post('/api/auth/forgot-password').send({ email });
+    const code = passwordResetCodes.get(email);
+
+    const reset = await request(app)
+      .post('/api/auth/reset-password')
+      .send({ email, code, newPassword: 'newpassword123' });
+
+    expect(reset.status).toBe(200);
+    const login = await request(app)
+      .post('/api/auth/login')
+      .send({ login: 'reset-valid', password: 'newpassword123' });
+    expect(login.status).toBe(200);
+
+    const reused = await request(app)
+      .post('/api/auth/reset-password')
+      .send({ email, code, newPassword: 'anotherpassword' });
+    expect(reused.status).toBe(400);
+  });
+
+  test('rejects invalid codes after the maximum number of attempts', async () => {
+    await register('reset-invalid', 'oldpassword');
+    const email = 'reset-invalid@example.test';
+    await request(app).post('/api/auth/forgot-password').send({ email });
+    const validCode = passwordResetCodes.get(email);
+    const invalidCode = validCode === '000000' ? '000001' : '000000';
+
+    for (let attempt = 0; attempt < emailVerification.MAX_CODE_ATTEMPTS; attempt += 1) {
+      const invalid = await request(app)
+        .post('/api/auth/reset-password')
+        .send({ email, code: invalidCode, newPassword: 'newpassword123' });
+      expect(invalid.status).toBe(400);
+    }
+
+    const stored = await User.findOne({ email }).select('+passwordResetAttempts');
+    expect(stored.passwordResetAttempts).toBe(emailVerification.MAX_CODE_ATTEMPTS);
+
+    const lockedOut = await request(app)
+      .post('/api/auth/reset-password')
+      .send({ email, code: validCode, newPassword: 'newpassword123' });
+    expect(lockedOut.status).toBe(400);
   });
 });
 

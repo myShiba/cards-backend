@@ -58,6 +58,19 @@ const userSchema = new mongoose.Schema(
       default: 0,
       select: false
     },
+    passwordResetCodeHash: {
+      type: String,
+      select: false
+    },
+    passwordResetExpiresAt: {
+      type: Date,
+      select: false
+    },
+    passwordResetAttempts: {
+      type: Number,
+      default: 0,
+      select: false
+    },
     favoriteDogIds: {
       type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Dog' }],
       default: [],

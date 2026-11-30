@@ -23,8 +23,8 @@ function hashCode(code) {
     .digest('hex');
 }
 
-async function sendVerificationEmail(email, code) {
-  const transporter = nodemailer.createTransport({
+function createTransporter() {
+  return nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port: Number(process.env.SMTP_PORT || 587),
     secure: process.env.SMTP_SECURE === 'true',
@@ -32,12 +32,23 @@ async function sendVerificationEmail(email, code) {
       ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS }
       : undefined
   });
+}
 
-  await transporter.sendMail({
+async function sendVerificationEmail(email, code) {
+  await createTransporter().sendMail({
     from: process.env.EMAIL_FROM,
     to: email,
     subject: 'Verify your MyShiba account',
     text: `Your MyShiba verification code is ${code}. It expires in 10 minutes.`
+  });
+}
+
+async function sendPasswordResetEmail(email, code) {
+  await createTransporter().sendMail({
+    from: process.env.EMAIL_FROM,
+    to: email,
+    subject: 'Reset your MyShiba password',
+    text: `Your MyShiba password reset code is ${code}. It expires in 10 minutes.`
   });
 }
 
@@ -47,5 +58,6 @@ module.exports = {
   createCode,
   hashCode,
   isConfigured,
-  sendVerificationEmail
+  sendVerificationEmail,
+  sendPasswordResetEmail
 };
