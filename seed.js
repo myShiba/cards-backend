@@ -70,14 +70,13 @@ async function seedDB() {
     await User.deleteMany({});
 
     const user = await User.create({
-      firstName: 'John',
-      lastName: 'Aedo',
-      login: 'johnaedo',
+      shelterName: 'MyShiba Official Shelter',
+      login: 'myshibashelter',
       password: 'ucf123!', // hashed by the User model before saving
       email: 'johnaedo@example.com',
       role: 'shelter'
     });
-    console.log('Created shelter account: johnaedo');
+    console.log('Created shelter account: myshibashelter');
 
     const userIdStr = user._id.toString();
     console.log(`Downloading ${PHOTOS_PER_DOG} photos per dog into ${dogPhotos.uploadDir}`);
@@ -89,7 +88,7 @@ async function seedDB() {
     }
     await Dog.insertMany(docs);
 
-    console.log(`Seeded ${dogs.length} dogs for user johnaedo.`);
+    console.log(`Seeded ${dogs.length} dogs for user myshibashelter.`);
     console.log('Database seeding complete.');
   } catch (err) {
     console.error('Error seeding database:', err);

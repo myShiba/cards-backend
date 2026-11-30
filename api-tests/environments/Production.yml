@@ -4,7 +4,7 @@ variables:
     value: https://mern.myshiba.org
     description: ""
   - name: login
-    value: johnaedo
+    value: myshibashelter
     description: ""
   - name: password
     value: ucf123!

@@ -8,16 +8,15 @@ if (!db.getCollectionNames().includes('dogs')) {
   db.createCollection('dogs');
 }
 
-let user = db.users.findOne({ login: "johnaedo" });
+let user = db.users.findOne({ login: "myshibashelter" });
 if (!user) {
   // This script runs in the Mongo shell, not through the User model, so the
   // password can't be hashed here automatically. The value below is the
   // bcrypt hash of "ucf123!", made with:
   //   node -e "console.log(require('bcryptjs').hashSync('ucf123!', 10))"
   const result = db.users.insertOne({
-    firstName: "John",
-    lastName: "Aedo",
-    login: "johnaedo",
+    shelterName: "MyShiba Official Shelter",
+    login: "myshibashelter",
     password: "$2b$10$dcjsaXblFddld53QThfQAu9WLK7.I4iek3NSg8ruIzpS28Cqd0AIK",
     email: "",
     role: "shelter"

@@ -752,7 +752,7 @@ components:
       properties:
         login:
           type: string
-          example: johnaedo
+          example: myshibashelter
         password:
           type: string
           format: password
