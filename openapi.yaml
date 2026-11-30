@@ -591,8 +591,8 @@ paths:
       - $ref: '#/components/parameters/PurchaseRequestId'
     patch:
       tags: [Purchase Requests]
-      summary: Accept or decline a purchase request
-      description: Only the listing shelter can decide. Accepting reserves the dog by moving it to pending; declining leaves it available.
+      summary: Accept, decline, or complete a purchase request
+      description: Only the listing shelter can decide. Accepting reserves the dog as pending; after handoff, completing the request marks the dog adopted.
       security:
         - bearerAuth: []
       requestBody:
@@ -605,7 +605,7 @@ paths:
               properties:
                 status:
                   type: string
-                  enum: [accepted, declined]
+                  enum: [accepted, declined, completed]
       responses:
         '200':
           description: Purchase request decision recorded
@@ -981,7 +981,7 @@ components:
           type: string
         status:
           type: string
-          enum: [pending, accepted, declined]
+          enum: [pending, accepted, declined, completed]
         dogStatus:
           type: string
           enum: [available, pending, adopted]
@@ -1007,7 +1007,7 @@ components:
               type: string
         status:
           type: string
-          enum: [pending, accepted, declined]
+          enum: [pending, accepted, declined, completed]
         createdAt:
           type: string
           format: date-time

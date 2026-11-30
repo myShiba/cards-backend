@@ -878,6 +878,14 @@ describe('Dog purchase requests', () => {
       .patch(`/api/purchase-requests/${secondCreated.body.requestId}/status`)
       .set(auth(shelter.token))
       .send({ status: 'accepted' });
+    const adopterCannotComplete = await request(app)
+      .patch(`/api/purchase-requests/${secondCreated.body.requestId}/status`)
+      .set(auth(secondAdopter.token))
+      .send({ status: 'completed' });
+    const completed = await request(app)
+      .patch(`/api/purchase-requests/${secondCreated.body.requestId}/status`)
+      .set(auth(shelter.token))
+      .send({ status: 'completed' });
     const finalDog = await Dog.findById(dog._id);
     const adopterRequests = await request(app)
       .get('/api/purchase-requests')
@@ -892,9 +900,13 @@ describe('Dog purchase requests', () => {
     expect(resubmitted.body.requestId).toBe(created.body.requestId);
     expect(accepted.status).toBe(200);
     expect(accepted.body.dogStatus).toBe('pending');
-    expect(finalDog.status).toBe('pending');
+    expect(adopterCannotComplete.status).toBe(403);
+    expect(completed.status).toBe(200);
+    expect(completed.body.status).toBe('completed');
+    expect(completed.body.dogStatus).toBe('adopted');
+    expect(finalDog.status).toBe('adopted');
     expect(adopterRequests.body[0].status).toBe('declined');
-    expect(secondAdopterRequests.body[0].status).toBe('accepted');
+    expect(secondAdopterRequests.body[0].status).toBe('completed');
   });
 
   test('only adopters can request available dogs', async () => {
@@ -942,6 +954,13 @@ describe('Dog purchase requests', () => {
       .patch(`/api/purchase-requests/${created.body.requestId}/status`)
       .set(auth(shelter.token))
       .send({ status: 'accepted' });
+    const completionNotification = new Promise((resolve) => {
+      adopterSocket.once('purchase-request:updated', resolve);
+    });
+    const completed = await request(app)
+      .patch(`/api/purchase-requests/${created.body.requestId}/status`)
+      .set(auth(shelter.token))
+      .send({ status: 'completed' });
 
     expect(created.status).toBe(201);
     expect(notifiedShelter).toMatchObject({
@@ -954,6 +973,12 @@ describe('Dog purchase requests', () => {
     expect(await decisionNotification).toMatchObject({
       requestId: created.body.requestId,
       status: 'accepted'
+    });
+    expect(completed.status).toBe(200);
+    expect(await completionNotification).toMatchObject({
+      requestId: created.body.requestId,
+      dogId: String(dog._id),
+      status: 'completed'
     });
   });
 });

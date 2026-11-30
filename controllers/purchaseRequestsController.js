@@ -111,8 +111,8 @@ exports.listRequests = async (req, res, next) => {
 exports.updateRequestStatus = async (req, res, next) => {
   try {
     const { status } = req.body ?? {};
-    if (!['accepted', 'declined'].includes(status)) {
-      return res.status(400).json({ error: 'status must be accepted or declined' });
+    if (!['accepted', 'declined', 'completed'].includes(status)) {
+      return res.status(400).json({ error: 'status must be accepted, declined, or completed' });
     }
 
     const purchaseRequest = await PurchaseRequest.findById(req.params.id);
@@ -120,6 +120,45 @@ exports.updateRequestStatus = async (req, res, next) => {
     if (String(purchaseRequest.shelterId) !== String(req.userId)) {
       return res.status(403).json({ error: 'Only the listing shelter can decide this request' });
     }
+    if (status === 'completed') {
+      if (purchaseRequest.status !== 'accepted') {
+        return res.status(409).json({ error: 'Only accepted requests can be completed' });
+      }
+
+      const adoptedDog = await Dog.findOneAndUpdate(
+        {
+          _id: purchaseRequest.dogId,
+          userId: req.userId,
+          status: 'pending'
+        },
+        { $set: { status: 'adopted' } },
+        { returnDocument: 'after' }
+      );
+      if (!adoptedDog) {
+        return res.status(409).json({ error: 'This dog is no longer reserved for this request' });
+      }
+
+      const completedRequest = await PurchaseRequest.findOneAndUpdate(
+        { _id: purchaseRequest._id, status: 'accepted' },
+        { $set: { status: 'completed' } },
+        { returnDocument: 'after' }
+      );
+      if (!completedRequest) {
+        await Dog.updateOne(
+          { _id: adoptedDog._id, userId: req.userId, status: 'adopted' },
+          { $set: { status: 'pending' } }
+        );
+        return res.status(409).json({ error: 'This request has already been completed' });
+      }
+
+      emitRequestEvent(req, completedRequest, 'purchase-request:updated', adoptedDog.name);
+      return res.status(200).json({
+        requestId: String(completedRequest._id),
+        status: completedRequest.status,
+        dogStatus: adoptedDog.status
+      });
+    }
+
     if (purchaseRequest.status !== 'pending') {
       return res.status(409).json({ error: 'This request has already been decided' });
     }
