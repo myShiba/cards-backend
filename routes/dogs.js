@@ -1,7 +1,8 @@
 const express = require('express');
 const dogs = require('../controllers/dogsController');
+const inquiries = require('../controllers/inquiriesController');
 const validateObjectId = require('../middleware/validateObjectId');
-const { requireAuth } = require('../middleware/auth');
+const { requireAuth, requireAdopter } = require('../middleware/auth');
 const uploadDogPhotos = require('../middleware/uploadDogPhotos');
 
 const router = express.Router();
@@ -13,6 +14,7 @@ router.param('id', validateObjectId);
 router.use(requireAuth);
 
 router.get('/', dogs.discoverDogs);
+router.post('/:id/inquiries', requireAdopter, inquiries.createInquiry);
 
 // Listing and creating dogs happen under their owner, at /api/users/:userId/dogs.
 // Once a dog exists it has its own identity, so single-dog operations use

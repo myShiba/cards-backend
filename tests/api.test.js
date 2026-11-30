@@ -1,16 +1,22 @@
 import { describe, test, beforeAll, afterAll, afterEach, expect, vi } from 'vitest';
 import request from 'supertest';
 import mongoose from 'mongoose';
+import { createServer } from 'node:http';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import { io as connectSocket } from 'socket.io-client';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
-import { User, Dog } from '../models';
+import { User, Dog, Inquiry, Message } from '../models';
 
 const emailVerification = require('../services/emailVerification');
 const uploadDir = path.join(os.tmpdir(), `mern-cards-api-tests-${process.pid}`);
 let mongoServer;
 let app;
+let socketServer;
+let realtimeServer;
+let socketUrl;
+const openSockets = new Set();
 const verificationCodes = new Map();
 
 beforeAll(async () => {
@@ -26,15 +32,25 @@ beforeAll(async () => {
 
   // Important: load the app AFTER setting the environment variables
   app = require('../server');
+  const attachSocketServer = require('../services/socketServer');
+  realtimeServer = createServer(app);
+  socketServer = attachSocketServer(realtimeServer, app);
+  await new Promise((resolve) => realtimeServer.listen(0, '127.0.0.1', resolve));
+  socketUrl = `http://127.0.0.1:${realtimeServer.address().port}`;
 });
 
 afterAll(async () => {
+  await new Promise((resolve) => socketServer.close(resolve));
   await mongoose.disconnect();
   await mongoServer.stop();
   await fs.rm(uploadDir, { recursive: true, force: true });
 });
 
 afterEach(async () => {
+  for (const socket of openSockets) socket.disconnect();
+  openSockets.clear();
+  await Message.deleteMany({});
+  await Inquiry.deleteMany({});
   await User.deleteMany({});
   await Dog.deleteMany({});
   verificationCodes.clear();
@@ -64,6 +80,18 @@ const register = async (login = 'tester', password = 'secret123', role = 'user')
 };
 
 const auth = (token) => ({ Authorization: `Bearer ${token}` });
+
+const connectAuthedSocket = (token) =>
+  new Promise((resolve, reject) => {
+    const socket = connectSocket(socketUrl, {
+      auth: { token },
+      transports: ['websocket'],
+      reconnection: false
+    });
+    openSockets.add(socket);
+    socket.once('connect', () => resolve(socket));
+    socket.once('connect_error', reject);
+  });
 
 const sampleDog = {
   name: 'Rex',
@@ -670,5 +698,138 @@ describe('Dogs', () => {
     const { token } = await register();
     const res = await request(app).get('/api/dogs/not-an-id').set(auth(token));
     expect(res.status).toBe(400);
+  });
+});
+
+describe('Adoption inquiries and chat', () => {
+  test('adopters and shelters can chat only within their own dog inquiries', async () => {
+    const adopter = await register('inquiry-adopter');
+    const otherAdopter = await register('other-inquiry-adopter');
+    const shelter = await register('inquiry-shelter', 'secret123', 'shelter');
+    const dog = await Dog.create({ ...sampleDog, userId: shelter.user._id });
+
+    const missingMessage = await request(app)
+      .post(`/api/dogs/${dog._id}/inquiries`)
+      .set(auth(adopter.token))
+      .send({ message: '   ' });
+    const started = await request(app)
+      .post(`/api/dogs/${dog._id}/inquiries`)
+      .set(auth(adopter.token))
+      .send({ message: 'I would like to meet Rex.' });
+    const forbiddenStart = await request(app)
+      .post(`/api/dogs/${dog._id}/inquiries`)
+      .set(auth(shelter.token))
+      .send({ message: 'Shelter message' });
+
+    expect(missingMessage.status).toBe(400);
+    expect(started.status).toBe(201);
+    expect(started.body.status).toBe('open');
+    expect(forbiddenStart.status).toBe(403);
+
+    const inquiryId = started.body.inquiryId;
+    const adopterInbox = await request(app).get('/api/inquiries').set(auth(adopter.token));
+    const shelterInbox = await request(app).get('/api/inquiries').set(auth(shelter.token));
+    const otherInbox = await request(app).get('/api/inquiries').set(auth(otherAdopter.token));
+    const hiddenMessages = await request(app)
+      .get(`/api/inquiries/${inquiryId}/messages`)
+      .set(auth(otherAdopter.token));
+
+    expect(adopterInbox.body).toHaveLength(1);
+    expect(adopterInbox.body[0].dogId.name).toBe('Rex');
+    expect(shelterInbox.body).toHaveLength(1);
+    expect(shelterInbox.body[0].adopterId.firstName).toBe('Test');
+    expect(otherInbox.body).toHaveLength(0);
+    expect(hiddenMessages.status).toBe(403);
+
+    const adopterSocket = await connectAuthedSocket(adopter.token);
+    const shelterSocket = await connectAuthedSocket(shelter.token);
+    const outsiderSocket = await connectAuthedSocket(otherAdopter.token);
+    const joinAdopter = await new Promise((resolve) => {
+      adopterSocket.emit('inquiry:join', { inquiryId }, resolve);
+    });
+    const joinShelter = await new Promise((resolve) => {
+      shelterSocket.emit('inquiry:join', { inquiryId }, resolve);
+    });
+    const forbiddenJoin = await new Promise((resolve) => {
+      outsiderSocket.emit('inquiry:join', { inquiryId }, resolve);
+    });
+
+    expect(joinAdopter).toEqual({ ok: true });
+    expect(joinShelter).toEqual({ ok: true });
+    expect(forbiddenJoin.error).toBe('You cannot access this inquiry');
+
+    const receivedMessage = new Promise((resolve) => {
+      shelterSocket.once('inquiry:message', resolve);
+    });
+    const sentMessage = await new Promise((resolve) => {
+      adopterSocket.emit(
+        'inquiry:message:send',
+        { inquiryId, body: 'When can I visit?' },
+        resolve,
+      );
+    });
+
+    expect(sentMessage.ok).toBe(true);
+    expect(sentMessage.message.body).toBe('When can I visit?');
+    expect(await receivedMessage).toMatchObject({
+      inquiryId,
+      senderId: adopter.user._id,
+      body: 'When can I visit?'
+    });
+
+    const history = await request(app)
+      .get(`/api/inquiries/${inquiryId}/messages`)
+      .set(auth(adopter.token));
+    expect(history.body.map((message) => message.body)).toEqual([
+      'I would like to meet Rex.',
+      'When can I visit?'
+    ]);
+
+    const closed = await request(app)
+      .patch(`/api/inquiries/${inquiryId}/status`)
+      .set(auth(shelter.token))
+      .send({ status: 'closed' });
+    const adopterCannotClose = await request(app)
+      .patch(`/api/inquiries/${inquiryId}/status`)
+      .set(auth(adopter.token))
+      .send({ status: 'open' });
+    const rejectedMessage = await new Promise((resolve) => {
+      adopterSocket.emit(
+        'inquiry:message:send',
+        { inquiryId, body: 'A message after closure' },
+        resolve,
+      );
+    });
+    const reopened = await request(app)
+      .post(`/api/dogs/${dog._id}/inquiries`)
+      .set(auth(adopter.token))
+      .send({ message: 'I would still like to learn about Rex.' });
+
+    expect(closed.status).toBe(200);
+    expect(adopterCannotClose.status).toBe(403);
+    expect(rejectedMessage.error).toBe('This inquiry is closed');
+    expect(reopened.status).toBe(200);
+    expect(reopened.body).toEqual({ inquiryId, status: 'open' });
+    expect(await Inquiry.countDocuments()).toBe(1);
+    expect(await Message.countDocuments({ inquiryId })).toBe(3);
+  });
+
+  test('only available dog listings can start an inquiry', async () => {
+    const adopter = await register('unavailable-dog-adopter');
+    const shelter = await register('unavailable-dog-shelter', 'secret123', 'shelter');
+    const dog = await Dog.create({
+      ...sampleDog,
+      status: 'adopted',
+      userId: shelter.user._id
+    });
+
+    const response = await request(app)
+      .post(`/api/dogs/${dog._id}/inquiries`)
+      .set(auth(adopter.token))
+      .send({ message: 'Is this dog available?' });
+
+    expect(response.status).toBe(409);
+    expect(await Inquiry.countDocuments()).toBe(0);
+    expect(await Message.countDocuments()).toBe(0);
   });
 });

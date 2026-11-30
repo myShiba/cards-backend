@@ -54,3 +54,19 @@ exports.requireShelter = async (req, res, next) => {
     next(err);
   }
 };
+
+exports.requireAdopter = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.userId).select('role').lean();
+
+    if (!user) {
+      return res.status(401).json({ error: 'Invalid user session' });
+    }
+    if (user.role !== 'user') {
+      return res.status(403).json({ error: 'Only adopter accounts can contact shelters' });
+    }
+    next();
+  } catch (err) {
+    next(err);
+  }
+};

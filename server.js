@@ -1,9 +1,11 @@
 const express = require('express');
 const cors = require('cors');
 const mongoose = require('mongoose');
+const http = require('node:http');
 require('dotenv').config();
 
 const dogPhotos = require('./services/dogPhotos');
+const attachSocketServer = require('./services/socketServer');
 const apiRouter = require('./routes');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
@@ -47,7 +49,9 @@ app.use(errorHandler);
 // file loads the app with require()
 if (require.main === module) {
   const PORT = process.env.PORT || 5000;
-  app.listen(PORT, () => console.log(`Server running on port ${PORT}`));
+  const server = http.createServer(app);
+  attachSocketServer(server, app);
+  server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
 }
 
 module.exports = app;
