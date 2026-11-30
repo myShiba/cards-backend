@@ -3,6 +3,7 @@ const cors = require('cors');
 const mongoose = require('mongoose');
 require('dotenv').config();
 
+const dogPhotos = require('./services/dogPhotos');
 const apiRouter = require('./routes');
 const { notFound, errorHandler } = require('./middleware/errorHandler');
 
@@ -20,6 +21,17 @@ const app = express();
 app.use(cors());
 // Turn JSON request bodies into a JavaScript object at req.body
 app.use(express.json());
+app.use(
+  '/uploads',
+  express.static(dogPhotos.uploadDir, {
+    dotfiles: 'deny',
+    index: false,
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+    }
+  })
+);
 
 // Convenience redirect so tools can find the spec at the site root
 app.get('/openapi.yaml', (req, res) => res.redirect('/api/docs/openapi.yaml'));

@@ -58,6 +58,11 @@ const userSchema = new mongoose.Schema(
       default: 0,
       select: false
     },
+    favoriteDogIds: {
+      type: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Dog' }],
+      default: [],
+      select: false
+    },
     role: {
       type: String,
       enum: ['user', 'shelter'],

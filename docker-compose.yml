@@ -23,6 +23,7 @@ services:
     volumes:
       - .:/usr/src/app
       - /usr/src/app/node_modules
+      - dog_uploads:/usr/src/app/uploads
     command: npm run dev
     depends_on:
       mongodb:
@@ -51,3 +52,4 @@ services:
 
 volumes:
   mongo_data:
+  dog_uploads:

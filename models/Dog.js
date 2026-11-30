@@ -49,6 +49,10 @@ const dogSchema = new mongoose.Schema(
       default: '',
       trim: true
     },
+    photos: {
+      type: [String],
+      default: []
+    },
     status: {
       type: String,
       enum: ['available', 'pending', 'adopted'],

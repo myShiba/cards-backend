@@ -14,6 +14,17 @@ exports.errorHandler = (err, req, res, next) => {
     return res.status(400).json({ error: 'Request body is not valid JSON' });
   }
 
+  if (err.name === 'MulterError') {
+    const status = err.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    return res.status(status).json({
+      error: 'Upload up to 5 JPEG, PNG, or WebP photos, each no larger than 5 MB'
+    });
+  }
+
+  if (err.status === 400) {
+    return res.status(400).json({ error: err.message });
+  }
+
   // Mongoose schema validation or type casting failures
   if (err.name === 'ValidationError' || err.name === 'CastError') {
     return res.status(400).json({ error: err.message });

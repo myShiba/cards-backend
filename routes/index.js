@@ -9,6 +9,7 @@ router.get('/ping', (req, res) => {
 
 router.use('/docs', require('./docs'));
 router.use('/auth', require('./auth'));
+router.use('/favorites', require('./favorites'));
 router.use('/users', require('./users'));
 router.use('/dogs', require('./dogs'));
 

@@ -2,6 +2,7 @@ const express = require('express');
 const dogs = require('../controllers/dogsController');
 const validateObjectId = require('../middleware/validateObjectId');
 const { requireAuth } = require('../middleware/auth');
+const uploadDogPhotos = require('../middleware/uploadDogPhotos');
 
 const router = express.Router();
 
@@ -10,6 +11,8 @@ router.param('id', validateObjectId);
 
 // Every dog route needs a logged-in user
 router.use(requireAuth);
+
+router.get('/', dogs.discoverDogs);
 
 // Listing and creating dogs happen under their owner, at /api/users/:userId/dogs.
 // Once a dog exists it has its own identity, so single-dog operations use
@@ -22,5 +25,8 @@ router
   .get(dogs.getDog)
   .patch(dogs.updateDog)
   .delete(dogs.deleteDog);
+
+router.post('/:id/photos', uploadDogPhotos, dogs.uploadPhotos);
+router.delete('/:id/photos/:filename', dogs.deletePhoto);
 
 module.exports = router;

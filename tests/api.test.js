@@ -2,9 +2,13 @@ import { describe, test, beforeAll, afterAll, afterEach, expect, vi } from 'vite
 import request from 'supertest';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { User, Dog } from '../models';
 
 const emailVerification = require('../services/emailVerification');
+const uploadDir = path.join(os.tmpdir(), `mern-cards-api-tests-${process.pid}`);
 let mongoServer;
 let app;
 const verificationCodes = new Map();
@@ -14,6 +18,7 @@ beforeAll(async () => {
   mongoServer = await MongoMemoryServer.create();
   process.env.MONGODB_URI = mongoServer.getUri();
   process.env.JWT_SECRET = 'test-secret';
+  process.env.DOG_UPLOAD_DIR = uploadDir;
   vi.spyOn(emailVerification, 'isConfigured').mockReturnValue(true);
   vi.spyOn(emailVerification, 'sendVerificationEmail').mockImplementation(async (email, code) => {
     verificationCodes.set(email, code);
@@ -26,6 +31,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await mongoose.disconnect();
   await mongoServer.stop();
+  await fs.rm(uploadDir, { recursive: true, force: true });
 });
 
 afterEach(async () => {
@@ -469,6 +475,124 @@ describe('Dogs', () => {
     expect(res.status).toBe(200);
     expect(res.body).toHaveLength(1);
     expect(res.body[0].name).toBe('Bella');
+  });
+
+  test('GET /api/dogs discovers available dogs across shelters with filters and pagination', async () => {
+    const adopter = await register('catalog-user');
+    const shelterOne = await register('catalog-shelter-one', 'secret123', 'shelter');
+    const shelterTwo = await register('catalog-shelter-two', 'secret123', 'shelter');
+    await Dog.create([
+      { ...sampleDog, name: 'Rex', size: 'small', userId: shelterOne.user._id },
+      {
+        ...sampleDog,
+        name: 'Bella',
+        breed: 'Beagle',
+        size: 'small',
+        location: 'Tampa, FL',
+        age: 2,
+        userId: shelterTwo.user._id
+      },
+      { ...sampleDog, name: 'Adopted', status: 'adopted', size: 'small', userId: shelterTwo.user._id }
+    ]);
+
+    const firstPage = await request(app)
+      .get('/api/dogs?size=small&minAge=1&maxAge=3&limit=1&page=1')
+      .set(auth(adopter.token));
+    const secondPage = await request(app)
+      .get('/api/dogs?size=small&minAge=1&maxAge=3&limit=1&page=2')
+      .set(auth(adopter.token));
+
+    expect(firstPage.status).toBe(200);
+    expect(firstPage.body.total).toBe(2);
+    expect(firstPage.body.pages).toBe(2);
+    expect(firstPage.body.dogs).toHaveLength(1);
+    expect(firstPage.body.dogs[0].status).toBe('available');
+    expect(firstPage.body.dogs[0].shelterName).toBe('Test Shelter');
+    expect(secondPage.body.dogs).toHaveLength(1);
+    expect(secondPage.body.dogs[0]._id).not.toBe(firstPage.body.dogs[0]._id);
+
+    const filtered = await request(app)
+      .get('/api/dogs?breed=Beagle&location=Tampa&minAge=2')
+      .set(auth(adopter.token));
+    expect(filtered.body.total).toBe(1);
+    expect(filtered.body.dogs[0].name).toBe('Bella');
+  });
+
+  test('favorites can be saved, listed, and removed per account', async () => {
+    const adopter = await register('favorite-user');
+    const otherAdopter = await register('other-favorite-user');
+    const shelter = await register('favorite-shelter', 'secret123', 'shelter');
+    const dog = await Dog.create({ ...sampleDog, userId: shelter.user._id });
+
+    const add = await request(app)
+      .put(`/api/favorites/${dog._id}`)
+      .set(auth(adopter.token));
+    await request(app).put(`/api/favorites/${dog._id}`).set(auth(adopter.token));
+    const list = await request(app).get('/api/favorites').set(auth(adopter.token));
+    const savedCatalog = await request(app)
+      .get('/api/dogs?favoritesOnly=true')
+      .set(auth(adopter.token));
+    const otherList = await request(app).get('/api/favorites').set(auth(otherAdopter.token));
+    const remove = await request(app)
+      .delete(`/api/favorites/${dog._id}`)
+      .set(auth(adopter.token));
+    const afterRemove = await request(app).get('/api/favorites').set(auth(adopter.token));
+
+    expect(add.status).toBe(204);
+    expect(list.body).toHaveLength(1);
+    expect(list.body[0].shelterName).toBe('Test Shelter');
+    expect(savedCatalog.body.dogs).toHaveLength(1);
+    expect(savedCatalog.body.dogs[0].isFavorite).toBe(true);
+    expect(otherList.body).toHaveLength(0);
+    expect(remove.status).toBe(204);
+    expect(afterRemove.body).toHaveLength(0);
+    expect(
+      (await request(app).get('/api/dogs?favoritesOnly=true').set(auth(adopter.token))).body.total
+    ).toBe(0);
+  });
+
+  test('shelters can upload and remove validated photos from their own listings', async () => {
+    const shelter = await register('photo-shelter', 'secret123', 'shelter');
+    const adopter = await register('photo-adopter');
+    const dog = await Dog.create({ ...sampleDog, userId: shelter.user._id });
+    const png = Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jC4sAAAAASUVORK5CYII=',
+      'base64'
+    );
+
+    const forbidden = await request(app)
+      .post(`/api/dogs/${dog._id}/photos`)
+      .set(auth(adopter.token))
+      .attach('photos', png, { filename: 'dog.png', contentType: 'image/png' });
+    expect(forbidden.status).toBe(403);
+
+    const invalid = await request(app)
+      .post(`/api/dogs/${dog._id}/photos`)
+      .set(auth(shelter.token))
+      .attach('photos', Buffer.from('not an image'), {
+        filename: 'dog.png',
+        contentType: 'image/png'
+      });
+    expect(invalid.status).toBe(400);
+
+    const uploaded = await request(app)
+      .post(`/api/dogs/${dog._id}/photos`)
+      .set(auth(shelter.token))
+      .attach('photos', png, { filename: 'dog.png', contentType: 'image/png' });
+    expect(uploaded.status).toBe(200);
+    expect(uploaded.body.photos).toHaveLength(1);
+
+    const filename = uploaded.body.photos[0];
+    const image = await request(app).get(`/uploads/${filename}`);
+    expect(image.status).toBe(200);
+    expect(image.headers['content-type']).toContain('image/png');
+
+    const deleted = await request(app)
+      .delete(`/api/dogs/${dog._id}/photos/${filename}`)
+      .set(auth(shelter.token));
+    expect(deleted.status).toBe(200);
+    expect(deleted.body.photos).toHaveLength(0);
+    expect((await request(app).get(`/uploads/${filename}`)).status).toBe(404);
   });
 
   test('GET /api/dogs/:id fetches one of your dogs', async () => {

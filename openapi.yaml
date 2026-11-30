@@ -306,6 +306,183 @@ paths:
         '404':
           $ref: '#/components/responses/NotFound'
 
+  /api/dogs:
+    get:
+      tags: [Dogs]
+      summary: Discover available dogs across shelters
+      description: Requires sign-in. Results are paginated; `favoritesOnly=true` lists the signed-in user's saved dogs, including non-available listings.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: search
+          in: query
+          schema:
+            type: string
+        - name: breed
+          in: query
+          schema:
+            type: string
+        - name: location
+          in: query
+          schema:
+            type: string
+        - name: size
+          in: query
+          schema:
+            type: string
+            enum: [small, medium, large, extra-large]
+        - name: minAge
+          in: query
+          schema:
+            type: number
+            minimum: 0
+        - name: maxAge
+          in: query
+          schema:
+            type: number
+            minimum: 0
+        - name: page
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            default: 1
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 50
+            default: 12
+        - name: favoritesOnly
+          in: query
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: A page of dog listings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DogCatalogPage'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/dogs/{id}/photos:
+    post:
+      tags: [Dogs]
+      summary: Upload photos for one of your dog listings
+      description: Up to 5 JPEG, PNG, or WebP photos, each no larger than 5 MB.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DogId'
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photos]
+              properties:
+                photos:
+                  type: array
+                  maxItems: 5
+                  items:
+                    type: string
+                    format: binary
+      responses:
+        '200':
+          description: Updated dog listing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dog'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '413':
+          description: Photo size is too large
+
+  /api/dogs/{id}/photos/{filename}:
+    delete:
+      tags: [Dogs]
+      summary: Remove a photo from one of your dog listings
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/DogId'
+        - name: filename
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Updated dog listing
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dog'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+
+  /api/favorites:
+    get:
+      tags: [Dogs]
+      summary: List your saved dogs
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Saved dog listings
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Dog'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
+  /api/favorites/{id}:
+    parameters:
+      - $ref: '#/components/parameters/DogId'
+    put:
+      tags: [Dogs]
+      summary: Save a dog to your favorites
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Dog saved
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    delete:
+      tags: [Dogs]
+      summary: Remove a dog from your favorites
+      security:
+        - bearerAuth: []
+      responses:
+        '204':
+          description: Favorite removed
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+
 components:
   securitySchemes:
     bearerAuth:
@@ -314,6 +491,14 @@ components:
       bearerFormat: JWT
 
   parameters:
+    DogId:
+      name: id
+      in: path
+      required: true
+      description: The dog's id
+      schema:
+        type: string
+        example: 6accf63063fba309139648cb
     UserId:
       name: userId
       in: path
@@ -472,6 +657,34 @@ components:
               type: string
               description: Id of the user who owns the dog
               example: 6accf6233d21392120c442db
+            shelterName:
+              type: string
+              description: Display name of the shelter listing the dog
+            photos:
+              type: array
+              maxItems: 5
+              items:
+                type: string
+                description: Filename available under /uploads
+            isFavorite:
+              type: boolean
+              description: Whether the current user has saved this listing
+
+    DogCatalogPage:
+      type: object
+      properties:
+        dogs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Dog'
+        page:
+          type: integer
+        limit:
+          type: integer
+        total:
+          type: integer
+        pages:
+          type: integer
 
     Error:
       type: object
